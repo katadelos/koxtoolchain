@@ -69,7 +69,11 @@ Build_CT-NG() {
 			"${ct_ng[@]}" oldconfig
 			"${ct_ng[@]}" upgradeconfig
 			if [ -n "${CI}" ]; then
-				sed -i 's/^CT_LOG_PROGRESS_BAR=y/CT_LOG_PROGRESS_BAR=n/' .config
+				# The default ncurses mirror sometimes serves invalid archives to CI runners.
+				sed -i \
+					-e 's/^CT_LOG_PROGRESS_BAR=y/CT_LOG_PROGRESS_BAR=n/' \
+					-e 's|^CT_NCURSES_MIRRORS=.*|CT_NCURSES_MIRRORS="https://ftp.gnu.org/gnu/ncurses"|' \
+					.config
 			fi
 			nice "${ct_ng[@]}" build
 			echo ""
