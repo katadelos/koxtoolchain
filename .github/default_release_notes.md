@@ -1,4 +1,7 @@
-Prebuilt versions of the toolchains.
+Choose the archive for the device target and the Linux environment that runs the compiler.
+For example, use `kindlepw2-linux-arm64.tar.zst` in an ARM64 Linux container on Apple Silicon
+or `kindlepw2-linux-amd64.tar.zst` in an x86-64 Linux container.
+Both compilers target the same Kindle.
 
 To use them, download the appropriate archive and unpack it in your `${HOME}`,
 so that the toolchain ends up in (here, for `kindlepw2`)

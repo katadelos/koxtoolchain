@@ -3,6 +3,23 @@
 Build scripts to help generate cross ToolChains for various platforms supported by KOReader.
 
 
+## Prebuilt Linux toolchains
+
+The [Toolchain workflow](https://github.com/katadelos/koxtoolchain/actions/workflows/toolchain.yml) builds every
+device target for two Linux hosts. Choose the archive matching the container
+that will run the compiler. For a Kindle PW2, use `kindlepw2-linux-arm64.tar.zst`
+with Docker's `linux/arm64` on Apple Silicon or `kindlepw2-linux-amd64.tar.zst`
+with `linux/amd64`. Both produce the same device ABI.
+
+Download the artifact and unpack it inside the container. For example, in
+a Debian or Ubuntu container with `zstd` installed, run
+
+```sh
+tar -C "$HOME" -xf "kindlepw2-linux-$(dpkg --print-architecture).tar.zst"
+export PATH="$HOME/x-tools/arm-kindlepw2-linux-gnueabi/bin:$PATH"
+arm-kindlepw2-linux-gnueabi-gcc -dumpmachine
+```
+
 ## Dependencies
 
 * git

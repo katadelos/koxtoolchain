@@ -8,19 +8,23 @@ defaults:
   run:
     shell: bash
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 jobs:
 
   toolchain:
 
-    runs-on: ubuntu-latest
+    name: ${{ matrix.tc }} (linux/${{ matrix.host.arch }})
+    runs-on: ${{ matrix.host.runner }}
     container:
       image: koreader/kobase:2.0.0-22.04
 
     strategy:
       fail-fast: false
       matrix:
+        host:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
         tc: [
           bookeen,
           cervantes,
@@ -39,6 +43,7 @@ jobs:
         ]
 
     env:
+      BUILD_NAME: ${{ matrix.tc }}-linux-${{ matrix.host.arch }}
       CCACHE_DIR: "${{ format('{0}/ccache', github.workspace) }}"
 
     steps:
@@ -50,6 +55,7 @@ jobs:
       - name: Install deps
         run: |
           set -x
+          test "$(dpkg --print-architecture)" = "${{ matrix.host.arch }}"
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y bison flex gawk gperf help2man libncurses-dev libtool-bin rsync texinfo
 
@@ -59,29 +65,35 @@ jobs:
         with:
           path: &CACHE_PATHS |
             ${{ env.CCACHE_DIR }}
-          key: ${{ matrix.tc }}-cache-${{ github.sha }}-${{ github.run_number }}
+          key: ${{ env.BUILD_NAME }}-cache-${{ github.sha }}-${{ github.run_number }}
           restore-keys: |
-            ${{ matrix.tc }}-cache-${{ github.sha }}-
-            ${{ matrix.tc }}-cache-
+            ${{ env.BUILD_NAME }}-cache-${{ github.sha }}-
+            ${{ env.BUILD_NAME }}-cache-
 
-      - name: Setup build cache
-        if: steps.build-restore.outputs.cache-hit != 'true'
+      - name: Set up ccache
         run: |
           set -x
           ccache --version
           ccache --zero-stats
           ccache --max-size=1G
           ccache --show-config
-          ccache_bindir='/usr/local/ccache'
-          sudo mkdir "${ccache_bindir}"
-          for f in /usr/bin/{c++,cc,g++,gcc,x86_64-*-gcc,x86_64-*-g++}; do
-            [[ -x "$f" ]] || exit $?
-            sudo ln --symbolic --no-dereference --force --relative /usr/local/bin/ccache "$ccache_bindir/${f##*/}"
+          host=$(gcc -dumpmachine)
+          ccache_bindir="$RUNNER_TEMP/ccache-bin"
+          mkdir "$ccache_bindir"
+          for compiler in cc c++ gcc g++ "$host-gcc" "$host-g++"; do
+            ln -s /usr/local/bin/ccache "$ccache_bindir/$compiler"
           done
-          printf '%s\n' "${ccache_bindir}" >>"${GITHUB_PATH}"
+          echo "$ccache_bindir" >> "$GITHUB_PATH"
 
       - name: Generate toolchain
         run: ./gen-tc.sh ${{ matrix.tc }}
+
+      - name: Compile and link a test program
+        run: |
+          target=$(basename "$HOME"/x-tools/*/)
+          cc="$HOME/x-tools/$target/bin/$target-gcc"
+          test "$("$cc" -dumpmachine)" = "$target"
+          echo 'int main(void) { return 0; }' | "$cc" -x c - -o "$RUNNER_TEMP/test"
 
       - name: Clean build cache
         if: always()
@@ -98,18 +110,18 @@ jobs:
           key: ${{ steps.cache-restore.outputs.cache-primary-key }}
 
       - name: Tar artifacts
-        run: tar -C ~ -caf ${{ matrix.tc }}.tar.zst x-tools
+        run: tar -C "$HOME" -caf "$BUILD_NAME.tar.zst" x-tools
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          name: ${{ matrix.tc }}
-          path: ${{ matrix.tc }}.tar.zst
+          path: ${{ env.BUILD_NAME }}.tar.zst
+          if-no-files-found: error
 
   release:
 
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: toolchain
 
     runs-on: ubuntu-latest
